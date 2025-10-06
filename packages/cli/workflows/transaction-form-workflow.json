@@ -1,0 +1,486 @@
+{
+  "name": "Transaction Entry Form & API",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "milk-transaction-form",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "form-webhook",
+      "name": "Transaction Form Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "html",
+        "responseBody": "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Milk Delivery Transaction Entry</title><style>body{font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;background:#f5f5f5}.form-container{background:white;padding:30px;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,0.1)}.form-group{margin-bottom:20px}label{display:block;margin-bottom:5px;font-weight:bold;color:#333}input[type='text'],input[type='number'],input[type='tel'],textarea,select{width:100%;padding:12px;border:1px solid #ddd;border-radius:5px;font-size:16px}input[type='radio'],input[type='checkbox']{margin-right:8px}.radio-group{display:flex;gap:20px;margin-top:5px}button{background:#007bff;color:white;border:none;padding:15px 30px;font-size:16px;border-radius:5px;cursor:pointer;width:100%}button:hover{background:#0056b3}.customer-info{background:#f8f9fa;padding:15px;border-radius:5px;margin-bottom:20px;display:none}h2{color:#2c3e50;text-align:center;margin-bottom:30px}.amount-calc{background:#e8f5e8;padding:15px;border-radius:5px;margin:10px 0;display:none}</style></head><body><div class='form-container'><h2>🥛 Milk Delivery Transaction</h2><form action='/webhook/milk-transaction' method='POST'><div class='form-group'><label for='customer_name'>Customer Name *</label><input type='text' id='customer_name' name='customer_name' required placeholder='Enter customer name'></div><div class='form-group'><label for='customer_phone'>Phone Number *</label><input type='tel' id='customer_phone' name='customer_phone' required placeholder='Enter 10-digit phone number'></div><div class='form-group'><label for='quantity_liters'>Quantity (Liters) *</label><input type='number' id='quantity_liters' name='quantity_liters' step='0.25' required placeholder='0.00' onchange='calculateAmount()'></div><div class='form-group'><label for='price_per_liter'>Price per Liter (₹) *</label><input type='number' id='price_per_liter' name='price_per_liter' step='0.5' required placeholder='0.00' value='45.00' onchange='calculateAmount()'></div><div class='amount-calc' id='amountCalc'>Total Amount: ₹<span id='totalAmount'>0.00</span></div><div class='form-group'><label for='payment_method'>Payment Method *</label><div class='radio-group'><label><input type='radio' name='payment_method' value='cash' checked onchange='toggleCreditOptions()'> Cash</label><label><input type='radio' name='payment_method' value='credit' onchange='toggleCreditOptions()'> Credit</label><label><input type='radio' name='payment_method' value='upi' onchange='toggleCreditOptions()'> UPI</label></div></div><div class='credit-options' id='creditOptions' style='display:none'><div class='form-group'><label for='due_date'>Due Date</label><input type='date' id='due_date' name='due_date'></div></div><div class='form-group'><label for='delivery_address'>Delivery Address *</label><textarea id='delivery_address' name='delivery_address' rows='3' required placeholder='Enter delivery address'></textarea></div><div class='form-group'><label for='notes'>Notes (Optional)</label><textarea id='notes' name='notes' rows='2' placeholder='Any special instructions or notes'></textarea></div><button type='submit'>📝 Submit Transaction</button></form></div><script>function calculateAmount(){const qty=document.getElementById('quantity_liters').value||0;const price=document.getElementById('price_per_liter').value||0;const total=(parseFloat(qty)*parseFloat(price)).toFixed(2);document.getElementById('totalAmount').textContent=total;document.getElementById('amountCalc').style.display='block'}function toggleCreditOptions(){const paymentMethod=document.querySelector('input[name=\"payment_method\"]:checked').value;document.getElementById('creditOptions').style.display=paymentMethod==='credit'?'block':'none'}document.addEventListener('DOMContentLoaded',function(){calculateAmount();toggleCreditOptions();document.querySelectorAll('input[name=\"payment_method\"]').forEach(radio=>{radio.addEventListener('change',toggleCreditOptions)})})</script></body></html>",
+        "options": {}
+      },
+      "id": "serve-transaction-form",
+      "name": "Serve Transaction Form",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "milk-transaction-api",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "api-transaction-endpoint",
+      "name": "API Transaction Endpoint",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 460]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "source",
+              "value": "form"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "mark-form-source",
+      "name": "Mark Form Source",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [460, 460]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id FROM customers WHERE phone = $1 LIMIT 1",
+        "queryParameters": "={{ [$json.customer_phone] }}"
+      },
+      "id": "check-existing-customer",
+      "name": "Check Existing Customer",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [700, 380],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $node[\"Check Existing Customer\"].json.length }}",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "is-new-customer",
+      "name": "Is New Customer?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [920, 380]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "customers",
+        "columns": "name,phone,address,payment_preference",
+        "values": {
+          "name": "={{ $json.customer_name }}",
+          "phone": "={{ $json.customer_phone }}",
+          "address": "={{ $json.delivery_address }}",
+          "payment_preference": "={{ $json.payment_method }}"
+        }
+      },
+      "id": "create-new-customer-api",
+      "name": "Create New Customer (API)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [920, 220],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, total_credit FROM customers WHERE phone = $1",
+        "queryParameters": "={{ [$json.customer_phone] }}"
+      },
+      "id": "get-customer-details",
+      "name": "Get Customer Details",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [1160, 380],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, quantity_liters FROM milk_inventory WHERE status = 'available' AND quantity_liters >= $1 ORDER BY expiry_date ASC LIMIT 1",
+        "queryParameters": "={{ [$json.quantity_liters] }}"
+      },
+      "id": "check-inventory-availability",
+      "name": "Check Inventory Availability",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [1380, 380],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $node[\"Check Inventory Availability\"].json.length }}",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "inventory-available",
+      "name": "Inventory Available?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [1600, 380]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, error: 'Insufficient inventory for requested quantity.' } }}"
+      },
+      "id": "insufficient-inventory-response",
+      "name": "Insufficient Inventory Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1600, 520]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [],
+          "string": [
+            {
+              "value1": "={{ $json.customer_name }}",
+              "value2": "",
+              "operation": "notEmpty"
+            },
+            {
+              "value1": "={{ $json.customer_phone }}",
+              "value2": "",
+              "operation": "notEmpty"
+            },
+            {
+              "value1": "={{ $json.quantity_liters }}",
+              "value2": "0",
+              "operation": "gt"
+            },
+            {
+              "value1": "={{ $json.price_per_liter }}",
+              "value2": "0",
+              "operation": "gt"
+            }
+          ]
+        }
+      },
+      "id": "validate-transaction-data",
+      "name": "Validate Transaction Data",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [1820, 380]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, error: 'Invalid transaction data. Please check all required fields.' } }}"
+      },
+      "id": "invalid-data-response",
+      "name": "Invalid Data Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1820, 520]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "transactions",
+        "columns": "customer_id,inventory_id,quantity_liters,price_per_liter,total_amount,payment_method,payment_status,due_date,delivery_address,notes",
+        "values": {
+          "customer_id": "={{ $node[\"Get Customer Details\"].json[0].id }}",
+          "inventory_id": "={{ $node[\"Check Inventory Availability\"].json[0].id }}",
+          "quantity_liters": "={{ $json.quantity_liters }}",
+          "price_per_liter": "={{ $json.price_per_liter }}",
+          "total_amount": "={{ $json.quantity_liters * $json.price_per_liter }}",
+          "payment_method": "={{ $json.payment_method }}",
+          "payment_status": "={{ $json.payment_method === 'credit' ? 'pending' : 'paid' }}",
+          "due_date": "={{ $json.payment_method === 'credit' ? $json.due_date || $now.addDays(7).toISOString().split('T')[0] : null }}",
+          "delivery_address": "={{ $json.delivery_address }}",
+          "notes": "={{ $json.notes || null }}"
+        }
+      },
+      "id": "create-transaction-api",
+      "name": "Create Transaction (API)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [2040, 380],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "table": "milk_inventory",
+        "columns": "quantity_liters",
+        "values": {
+          "quantity_liters": "={{ $node[\"Check Inventory Availability\"].json[0].quantity_liters - $json.quantity_liters }}"
+        },
+        "conditions": {
+          "boolean": [
+            {
+              "column": "id",
+              "operator": "equal",
+              "value": "={{ $node[\"Check Inventory Availability\"].json[0].id }}"
+            }
+          ]
+        }
+      },
+      "id": "update-inventory-api",
+      "name": "Update Inventory (API)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [2260, 380],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "vendor@milkdelivery.com",
+        "toEmail": "={{ $json.customer_email || 'vendor@milkdelivery.com' }}",
+        "subject": "Milk Delivery Receipt - ₹{{ $json.quantity_liters * $json.price_per_liter }}",
+        "html": "<div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;'><h2>Milk Delivery Receipt</h2><p>Dear {{ $json.customer_name }},</p><p>Your transaction has been processed successfully!</p><table style='border-collapse: collapse; width: 100%; margin: 20px 0;'><tr><th style='border: 1px solid #ddd; padding: 8px; text-align: left; background: #f2f2f2;'>Item</th><th style='border: 1px solid #ddd; padding: 8px; text-align: left; background: #f2f2f2;'>Details</th></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Customer</td><td style='border: 1px solid #ddd; padding: 8px;'>{{ $json.customer_name }}</td></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Phone</td><td style='border: 1px solid #ddd; padding: 8px;'>{{ $json.customer_phone }}</td></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Milk Quantity</td><td style='border: 1px solid #ddd; padding: 8px;'>{{ $json.quantity_liters }} liters</td></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Price per Liter</td><td style='border: 1px solid #ddd; padding: 8px;'>₹{{ $json.price_per_liter }}</td></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'><strong>Total Amount</strong></td><td style='border: 1px solid #ddd; padding: 8px;'><strong>₹{{ $json.quantity_liters * $json.price_per_liter }}</strong></td></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Payment Method</td><td style='border: 1px solid #ddd; padding: 8px;'>{{ $json.payment_method }}</td></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Delivery Address</td><td style='border: 1px solid #ddd; padding: 8px;'>{{ $json.delivery_address }}</td></tr>{{#if $json.notes}}<tr><td style='border: 1px solid #ddd; padding: 8px;'>Notes</td><td style='border: 1px solid #ddd; padding: 8px;'>{{ $json.notes }}</td></tr>{{/if}}</table><p>Thank you for choosing our service! 🥛</p><p>Best regards,<br>Your Milk Delivery Team</p></div>",
+        "options": {}
+      },
+      "id": "send-confirmation-email",
+      "name": "Send Confirmation Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [2480, 380],
+      "credentials": {
+        "smtp": {
+          "id": "smtp_credentials",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, message: 'Transaction created successfully', transaction_id: $node[\"Create Transaction (API)\"].json.insertId, amount: $json.quantity_liters * $json.price_per_liter, customer_name: $json.customer_name, quantity: $json.quantity_liters + ' liters', payment_method: $json.payment_method, delivery_address: $json.delivery_address } }}"
+      },
+      "id": "success-api-response",
+      "name": "Success API Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2700, 380]
+    }
+  ],
+  "connections": {
+    "Transaction Form Webhook": {
+      "main": [
+        [
+          {
+            "node": "Serve Transaction Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API Transaction Endpoint": {
+      "main": [
+        [
+          {
+            "node": "Mark Form Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Form Source": {
+      "main": [
+        [
+          {
+            "node": "Check Existing Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Existing Customer": {
+      "main": [
+        [
+          {
+            "node": "Is New Customer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is New Customer?": {
+      "main": [
+        [
+          {
+            "node": "Create New Customer (API)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Customer Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create New Customer (API)": {
+      "main": [
+        [
+          {
+            "node": "Get Customer Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Customer Details": {
+      "main": [
+        [
+          {
+            "node": "Check Inventory Availability",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Inventory Availability": {
+      "main": [
+        [
+          {
+            "node": "Inventory Available?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inventory Available?": {
+      "main": [
+        [
+          {
+            "node": "Validate Transaction Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Insufficient Inventory Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Transaction Data": {
+      "main": [
+        [
+          {
+            "node": "Create Transaction (API)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Invalid Data Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Transaction (API)": {
+      "main": [
+        [
+          {
+            "node": "Update Inventory (API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Inventory (API)": {
+      "main": [
+        [
+          {
+            "node": "Send Confirmation Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Confirmation Email": {
+      "main": [
+        [
+          {
+            "node": "Success API Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {},
+  "staticData": null
+}

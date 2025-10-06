@@ -1,0 +1,339 @@
+{
+  "name": "Payment Reminders & Notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Daily Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT t.id, t.total_amount, t.due_date, t.payment_method, c.name, c.phone, c.address FROM transactions t JOIN customers c ON t.customer_id = c.id WHERE t.payment_status = 'pending' AND t.payment_method = 'credit' AND t.due_date < CURRENT_DATE",
+        "queryParameters": "={{ [] }}"
+      },
+      "id": "find-overdue-payments",
+      "name": "Find Overdue Payments",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [460, 300],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $node[\"Find Overdue Payments\"].json.length }}",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "overdue-payments-exist",
+      "name": "Overdue Payments Exist?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "customer_name",
+              "value": "={{ $json.name }}"
+            },
+            {
+              "name": "customer_phone",
+              "value": "={{ $json.phone }}"
+            },
+            {
+              "name": "amount",
+              "value": "={{ $json.total_amount }}"
+            },
+            {
+              "name": "due_date",
+              "value": "={{ $json.due_date }}"
+            },
+            {
+              "name": "days_overdue",
+              "value": "={{ Math.floor(($now.diff($json.due_date, 'days'))) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-overdue-data",
+      "name": "Set Overdue Payment Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [680, 120]
+    },
+    {
+      "parameters": {
+        "toPhoneNumber": "={{ $json.customer_phone }}",
+        "message": "Dear {{ $json.customer_name }}, your milk payment of ₹{{ $json.amount }} was due on {{ $json.due_date }}. It is {{ $json.days_overdue }} days overdue. Please pay at your earliest convenience to avoid service interruption. -Your Milk Vendor"
+      },
+      "id": "send-sms-reminder",
+      "name": "Send SMS Reminder",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [900, 120],
+      "credentials": {
+        "twilioApi": {
+          "id": "twilio_credentials",
+          "name": "Twilio account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT t.id, t.total_amount, t.due_date, t.payment_method, c.name, c.phone, c.address FROM transactions t JOIN customers c ON t.customer_id = c.id WHERE t.payment_status = 'pending' AND t.payment_method = 'credit' AND t.due_date = CURRENT_DATE + INTERVAL '1 day'",
+        "queryParameters": "={{ [] }}"
+      },
+      "id": "find-due-tomorrow",
+      "name": "Find Payments Due Tomorrow",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [920, 300],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "customer_name",
+              "value": "={{ $json.name }}"
+            },
+            {
+              "name": "customer_phone",
+              "value": "={{ $json.phone }}"
+            },
+            {
+              "name": "amount",
+              "value": "={{ $json.total_amount }}"
+            },
+            {
+              "name": "due_date",
+              "value": "={{ $json.due_date }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-due-tomorrow-data",
+      "name": "Set Due Tomorrow Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "toPhoneNumber": "={{ $json.customer_phone }}",
+        "message": "Reminder: Dear {{ $json.customer_name }}, your milk payment of ₹{{ $json.amount }} is due tomorrow ({{ $json.due_date }}). Please ensure timely payment. -Your Milk Vendor"
+      },
+      "id": "send-tomorrow-reminder",
+      "name": "Send Tomorrow Reminder",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [1340, 300],
+      "credentials": {
+        "twilioApi": {
+          "id": "twilio_credentials",
+          "name": "Twilio account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COUNT(*) as overdue_count, SUM(total_amount) as overdue_amount FROM transactions WHERE payment_status = 'pending' AND payment_method = 'credit' AND due_date < CURRENT_DATE",
+        "queryParameters": "={{ [] }}"
+      },
+      "id": "get-overdue-summary",
+      "name": "Get Overdue Summary",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [1120, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "vendor@milkdelivery.com",
+        "toEmail": "vendor@milkdelivery.com",
+        "subject": "Daily Payment Summary - {{ $now.format('DD/MM/YYYY') }}",
+        "html": "<div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;'><h2>Daily Payment Summary</h2><p>Here is your payment status for {{ $now.format('DD/MM/YYYY') }}:</p><table style='border-collapse: collapse; width: 100%;'><tr><th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Metric</th><th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Value</th></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Overdue Payments</td><td style='border: 1px solid #ddd; padding: 8px;'>{{ $node[\"Get Overdue Summary\"].json[0].overdue_count }}</td></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Total Overdue Amount</td><td style='border: 1px solid #ddd; padding: 8px;'>₹{{ $node[\"Get Overdue Summary\"].json[0].overdue_amount }}</td></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Payments Due Tomorrow</td><td style='border: 1px solid #ddd; padding: 8px;'>{{ $node[\"Find Payments Due Tomorrow\"].json.length }}</td></tr></table><p>Please review and follow up with customers as needed.</p><p>Best regards,<br>Automated Payment System</p></div>",
+        "options": {}
+      },
+      "id": "send-vendor-summary",
+      "name": "Send Vendor Summary Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [1340, 460],
+      "credentials": {
+        "smtp": {
+          "id": "smtp_credentials",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "const overdueCount = $node[\"Get Overdue Summary\"].json[0].overdue_count;\nconst overdueAmount = $node[\"Get Overdue Summary\"].json[0].overdue_amount;\nconst tomorrowDueCount = $node[\"Find Payments Due Tomorrow\"].json.length;\n\nconst summary = {\n  overdue_payments: parseInt(overdueCount),\n  overdue_amount: parseFloat(overdueAmount || 0),\n  payments_due_tomorrow: tomorrowDueCount,\n  report_date: new Date().toISOString().split('T')[0],\n  sent_reminders: $node[\"Send SMS Reminder\"].itemCount + $node[\"Send Tomorrow Reminder\"].itemCount\n};\n\nreturn [summary];"
+      },
+      "id": "generate-summary-report",
+      "name": "Generate Summary Report",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1560, 460]
+    }
+  ],
+  "connections": {
+    "Daily Schedule": {
+      "main": [
+        [
+          {
+            "node": "Find Overdue Payments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Overdue Payments": {
+      "main": [
+        [
+          {
+            "node": "Overdue Payments Exist?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Find Payments Due Tomorrow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Overdue Payments Exist?": {
+      "main": [
+        [
+          {
+            "node": "Set Overdue Payment Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Overdue Payment Data": {
+      "main": [
+        [
+          {
+            "node": "Send SMS Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send SMS Reminder": {
+      "main": [
+        [
+          {
+            "node": "Get Overdue Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Payments Due Tomorrow": {
+      "main": [
+        [
+          {
+            "node": "Set Due Tomorrow Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Due Tomorrow Data": {
+      "main": [
+        [
+          {
+            "node": "Send Tomorrow Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Tomorrow Reminder": {
+      "main": [
+        [
+          {
+            "node": "Get Overdue Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Overdue Summary": {
+      "main": [
+        [
+          {
+            "node": "Send Vendor Summary Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Vendor Summary Email": {
+      "main": [
+        [
+          {
+            "node": "Generate Summary Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {},
+  "staticData": null
+}

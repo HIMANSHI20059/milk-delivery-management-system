@@ -1,0 +1,369 @@
+{
+  "name": "Milk Delivery Transaction Management",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "milk-transaction",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Transaction Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "boolean": [],
+          "number": [
+            {
+              "name": "quantity_liters",
+              "value": "={{ $json.quantity_liters || 1 }}"
+            },
+            {
+              "name": "price_per_liter",
+              "value": "={{ $json.price_per_liter || 45.00 }}"
+            }
+          ],
+          "string": [
+            {
+              "name": "customer_phone",
+              "value": "={{ $json.customer_phone }}"
+            },
+            {
+              "name": "payment_method",
+              "value": "={{ $json.payment_method || 'cash' }}"
+            },
+            {
+              "name": "delivery_address",
+              "value": "={{ $json.delivery_address }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-transaction-data",
+      "name": "Set Transaction Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM customers WHERE phone = $1",
+        "queryParameters": "={{ [$json.customer_phone] }}"
+      },
+      "id": "lookup-customer",
+      "name": "Lookup Customer",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [680, 300],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $node[\"Lookup Customer\"].json.length }}",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "customer-exists-check",
+      "name": "Customer Exists?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": [
+          {
+            "id": "name",
+            "type": "string"
+          },
+          {
+            "id": "phone",
+            "type": "string"
+          },
+          {
+            "id": "address",
+            "type": "string"
+          },
+          {
+            "id": "payment_preference",
+            "type": "string"
+          }
+        ],
+        "table": "customers",
+        "columns": "name,phone,address,payment_preference",
+        "values": {
+          "name": "={{ $json.customer_name }}",
+          "phone": "={{ $json.customer_phone }}",
+          "address": "={{ $json.delivery_address }}",
+          "payment_preference": "={{ $json.payment_method }}"
+        }
+      },
+      "id": "create-customer",
+      "name": "Create New Customer",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [900, 140],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "select",
+        "table": "milk_inventory",
+        "conditions": {
+          "boolean": [
+            {
+              "column": "status",
+              "operator": "equal",
+              "value": "available"
+            },
+            {
+              "column": "quantity_liters",
+              "operator": "gte",
+              "value": "={{ $json.quantity_liters }}"
+            }
+          ]
+        },
+        "limit": 1,
+        "sort": {
+          "column": "expiry_date",
+          "direction": "ASC"
+        }
+      },
+      "id": "check-inventory",
+      "name": "Check Inventory Availability",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [1120, 300],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "transactions",
+        "columns": "customer_id,inventory_id,quantity_liters,price_per_liter,total_amount,payment_method,payment_status,due_date,delivery_address",
+        "values": {
+          "customer_id": "={{ $json.customer_id }}",
+          "inventory_id": "={{ $node[\"Check Inventory\"].json[0].id }}",
+          "quantity_liters": "={{ $json.quantity_liters }}",
+          "price_per_liter": "={{ $json.price_per_liter }}",
+          "total_amount": "={{ $json.quantity_liters * $json.price_per_liter }}",
+          "payment_method": "={{ $json.payment_method }}",
+          "payment_status": "={{ $json.payment_method === 'credit' ? 'pending' : 'paid' }}",
+          "due_date": "={{ $json.payment_method === 'credit' ? $now.addDays(7).toISOString().split('T')[0] : null }}",
+          "delivery_address": "={{ $json.delivery_address }}"
+        }
+      },
+      "id": "create-transaction",
+      "name": "Create Transaction",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [1360, 300],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "table": "milk_inventory",
+        "updateKey": "id",
+        "columns": "quantity_liters",
+        "values": {
+          "quantity_liters": "={{ $node[\"Check Inventory\"].json[0].quantity_liters - $json.quantity_liters }}"
+        },
+        "conditions": {
+          "boolean": [
+            {
+              "column": "id",
+              "operator": "equal",
+              "value": "={{ $node[\"Check Inventory\"].json[0].id }}"
+            }
+          ]
+        }
+      },
+      "id": "update-inventory",
+      "name": "Update Inventory",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [1580, 300],
+      "credentials": {
+        "postgres": {
+          "id": "postgres_credentials",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "vendor@milkdelivery.com",
+        "toEmail": "={{ $json.customer_email || 'vendor@milkdelivery.com' }}",
+        "subject": "Milk Delivery Invoice - Order #{{ $node[\"Create Transaction\"].json.insertId }}",
+        "html": "<div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;'><h2>Milk Delivery Invoice</h2><p>Dear {{ $json.customer_name }},</p><p>Thank you for your order. Here are the details:</p><table style='border-collapse: collapse; width: 100%;'><tr><th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Item</th><th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Details</th></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Milk Quantity</td><td style='border: 1px solid #ddd; padding: 8px;'>{{ $json.quantity_liters }} liters</td></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Price per Liter</td><td style='border: 1px solid #ddd; padding: 8px;'>₹{{ $json.price_per_liter }}</td></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'><strong>Total Amount</strong></td><td style='border: 1px solid #ddd; padding: 8px;'><strong>₹{{ $json.quantity_liters * $json.price_per_liter }}</strong></td></tr><tr><td style='border: 1px solid #ddd; padding: 8px;'>Payment Method</td><td style='border: 1px solid #ddd; padding: 8px;'>{{ $json.payment_method }}</td></tr>{{#if ($json.payment_method === 'credit')}}<tr><td style='border: 1px solid #ddd; padding: 8px;'>Due Date</td><td style='border: 1px solid #ddd; padding: 8px;'>{{ $now.addDays(7).format('DD/MM/YYYY') }}</td></tr>{{/if}}</table><p>Delivery Address: {{ $json.delivery_address }}</p><p>Thank you for choosing our service!</p><p>Best regards,<br>Your Milk Delivery Vendor</p></div>",
+        "options": {}
+      },
+      "id": "send-invoice",
+      "name": "Send Invoice Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [1800, 300],
+      "credentials": {
+        "smtp": {
+          "id": "smtp_credentials",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, transaction_id: $node[\"Create Transaction\"].json.insertId, message: 'Transaction created successfully', amount: $json.quantity_liters * $json.price_per_liter } }}"
+      },
+      "id": "success-response",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2020, 300]
+    }
+  ],
+  "connections": {
+    "Transaction Webhook": {
+      "main": [
+        [
+          {
+            "node": "Set Transaction Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Transaction Data": {
+      "main": [
+        [
+          {
+            "node": "Lookup Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Customer": {
+      "main": [
+        [
+          {
+            "node": "Customer Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer Exists?": {
+      "main": [
+        [
+          {
+            "node": "Check Inventory Availability",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create New Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create New Customer": {
+      "main": [
+        [
+          {
+            "node": "Check Inventory Availability",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Inventory Availability": {
+      "main": [
+        [
+          {
+            "node": "Create Transaction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Transaction": {
+      "main": [
+        [
+          {
+            "node": "Update Inventory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Inventory": {
+      "main": [
+        [
+          {
+            "node": "Send Invoice Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Invoice Email": {
+      "main": [
+        [
+          {
+            "node": "Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {},
+  "staticData": null
+}
